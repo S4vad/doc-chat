@@ -3,6 +3,7 @@ import express, { type ErrorRequestHandler } from "express";
 import auth from "./auth";
 import { initializeDatabase, pool } from "./db";
 import documents from "./documents";
+import chat from "./chat";
 
 const app = express();
 const port = Number(process.env.PORT ?? 4000);
@@ -12,6 +13,7 @@ app.use(cookieParser());
 app.get("/health", (_req, res) => res.json({ ok: true }));
 app.use("/auth", auth);
 app.use("/documents", documents);
+app.use(chat);
 
 const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
   console.error(error);

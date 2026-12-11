@@ -2,6 +2,7 @@ import cookieParser from "cookie-parser";
 import express, { type ErrorRequestHandler } from "express";
 import auth from "./auth";
 import { initializeDatabase, pool } from "./db";
+import documents from "./documents";
 
 const app = express();
 const port = Number(process.env.PORT ?? 4000);
@@ -10,6 +11,7 @@ app.use(express.json());
 app.use(cookieParser());
 app.get("/health", (_req, res) => res.json({ ok: true }));
 app.use("/auth", auth);
+app.use("/documents", documents);
 
 const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
   console.error(error);

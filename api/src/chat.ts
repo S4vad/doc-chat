@@ -1,7 +1,7 @@
 import { Router, type Response } from "express";
 import { z } from "zod";
 import { pool } from "./db";
-import { embed, llm } from "./llm";
+import { embedQuery, llm } from "./llm";
 import { buildUserPrompt, REFUSAL, SYSTEM_PROMPT, validCitations } from "./prompt";
 import { requireAuth } from "./require-auth";
 import { retrieve } from "./retrieve";
@@ -66,11 +66,7 @@ router.post("/chat", requireAuth, async (req, res) => {
       conversationId = conversation.rows[0].id;
     }
 
-    const [embedding] = await embed([parsed.data.question]);
-    if (!embedding) {
-      sendInternalError(res);
-      return;
-    }
+    const embedding = await embedQuery(parsed.data.question);
     const hits = await retrieve(userId, embedding, parsed.data.question);
     const maxSim = Math.max(...hits.map((hit) => hit.sim ?? Number.NEGATIVE_INFINITY));
     console.log(maxSim);

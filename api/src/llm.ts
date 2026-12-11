@@ -32,3 +32,11 @@ export async function embed(texts: string[]): Promise<number[][]> {
   }
   return out;
 }
+
+export async function embedQuery(text: string): Promise<number[]> {
+  const [embedding] = await embed([text]);
+  if (!embedding) {
+    throw new Error("Embedding service returned no query vector");
+  }
+  return embedding;
+}

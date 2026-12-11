@@ -5,7 +5,7 @@ import { initializeDatabase, pool } from "./db";
 import documents from "./documents";
 import chat from "./chat";
 
-const app = express();
+export const app = express();
 const port = Number(process.env.PORT ?? 4000);
 
 app.use(express.json());
@@ -38,7 +38,9 @@ async function start(): Promise<void> {
   process.on("SIGINT", shutdown);
 }
 
-start().catch((error: unknown) => {
-  console.error("API startup failed", error);
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  start().catch((error: unknown) => {
+    console.error("API startup failed", error);
+    process.exitCode = 1;
+  });
+}

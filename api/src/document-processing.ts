@@ -103,6 +103,7 @@ async function activateVersion(
     if (latest.rows[0]?.id !== versionId) {
       throw new Error("A newer document version has already been uploaded");
     }
+    // Keep old versions for history, but retrieval only searches active versions.
     await client.query(
       "UPDATE document_versions SET is_active = false WHERE document_id = $1 AND user_id = $2 AND is_active = true",
       [documentId, userId],

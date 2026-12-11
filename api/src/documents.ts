@@ -229,6 +229,60 @@ router.get("/", requireAuth, async (req, res, next) => {
   }
 });
 
+router.get("/:id", requireAuth, async (req, res, next) => {
+  const userId = req.userId;
+  if (!userId) {
+    res.status(401).json({ error: "Authentication required" });
+    return;
+  }
+  if (!replacementSchema.safeParse(req.params.id).success) {
+    res.status(404).json({ error: "Document not found" });
+    return;
+  }
+
+  try {
+    const result = await pool.query(
+      `SELECT d.id, d.name, d.created_at,
+              v.id AS version_id, v.version, v.status, v.error,
+              v.page_count, v.summary
+       FROM documents d
+       LEFT JOIN LATERAL (
+         SELECT id, version, status, error, page_count, summary
+         FROM document_versions
+         WHERE document_id = d.id AND user_id = $2
+         ORDER BY is_active DESC, version DESC
+         LIMIT 1
+       ) v ON true
+       WHERE d.id = $1 AND d.user_id = $2`,
+      [req.params.id, userId],
+    );
+    const row = result.rows[0];
+    if (!row) {
+      res.status(404).json({ error: "Document not found" });
+      return;
+    }
+    res.json({
+      document: {
+        id: row.id,
+        name: row.name,
+        createdAt: row.created_at,
+        version: row.version_id
+          ? {
+              id: row.version_id,
+              version: row.version,
+              status: row.status,
+              error: row.error,
+              page_count: row.page_count,
+              summary: row.summary,
+            }
+          : null,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.delete("/:id", requireAuth, async (req, res, next) => {
   const userId = req.userId;
   if (!userId) {
@@ -245,24 +299,37 @@ router.delete("/:id", requireAuth, async (req, res, next) => {
   let committed = false;
   try {
     await client.query("BEGIN");
-    const files = await client.query<{ file_path: string }>(
-      `SELECT v.file_path
-       FROM document_versions v
-       JOIN documents d ON d.id = v.document_id
-       WHERE d.id = $1 AND d.user_id = $2
-       FOR UPDATE OF d`,
+    const document = await client.query<{ id: string }>(
+      "SELECT id FROM documents WHERE id = $1 AND user_id = $2 FOR UPDATE",
       [req.params.id, userId],
     );
-    const deleted = await client.query<{ id: string }>(
-      "DELETE FROM documents WHERE id = $1 AND user_id = $2 RETURNING id",
-      [req.params.id, userId],
-    );
-    if (!deleted.rows[0]) {
+    if (!document.rows[0]) {
       await client.query("ROLLBACK");
       res.status(404).json({ error: "Document not found" });
       return;
     }
+    const files = await client.query<{ file_path: string }>(
+      "SELECT file_path FROM document_versions WHERE document_id = $1 AND user_id = $2",
+      [req.params.id, userId],
+    );
     filePaths = files.rows.map((row) => row.file_path);
+    await client.query(
+      `UPDATE messages m
+       SET content = '[This answer was removed because its source document was deleted.]'
+       WHERE m.user_id = $2 AND m.role = 'assistant'
+         AND EXISTS (
+           SELECT 1
+           FROM citations c
+           JOIN chunks ch ON ch.id = c.chunk_id
+           JOIN document_versions v ON v.id = ch.version_id
+           WHERE c.message_id = m.id AND v.document_id = $1 AND v.user_id = $2
+         )`,
+      [req.params.id, userId],
+    );
+    await client.query("DELETE FROM documents WHERE id = $1 AND user_id = $2", [
+      req.params.id,
+      userId,
+    ]);
     await client.query("COMMIT");
     committed = true;
 

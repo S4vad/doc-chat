@@ -229,4 +229,65 @@ router.get("/", requireAuth, async (req, res, next) => {
   }
 });
 
+router.delete("/:id", requireAuth, async (req, res, next) => {
+  const userId = req.userId;
+  if (!userId) {
+    res.status(401).json({ error: "Authentication required" });
+    return;
+  }
+  if (!replacementSchema.safeParse(req.params.id).success) {
+    res.status(404).json({ error: "Document not found" });
+    return;
+  }
+
+  const client = await pool.connect();
+  let filePaths: string[] = [];
+  let committed = false;
+  try {
+    await client.query("BEGIN");
+    const files = await client.query<{ file_path: string }>(
+      `SELECT v.file_path
+       FROM document_versions v
+       JOIN documents d ON d.id = v.document_id
+       WHERE d.id = $1 AND d.user_id = $2
+       FOR UPDATE OF d`,
+      [req.params.id, userId],
+    );
+    const deleted = await client.query<{ id: string }>(
+      "DELETE FROM documents WHERE id = $1 AND user_id = $2 RETURNING id",
+      [req.params.id, userId],
+    );
+    if (!deleted.rows[0]) {
+      await client.query("ROLLBACK");
+      res.status(404).json({ error: "Document not found" });
+      return;
+    }
+    filePaths = files.rows.map((row) => row.file_path);
+    await client.query("COMMIT");
+    committed = true;
+
+    for (const filePath of filePaths) {
+      try {
+        await unlink(filePath);
+      } catch (error) {
+        if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
+          throw error;
+        }
+      }
+    }
+    res.status(204).end();
+  } catch (error) {
+    if (!committed) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (rollbackError) {
+        console.error("Could not roll back document deletion", rollbackError);
+      }
+    }
+    next(error);
+  } finally {
+    client.release();
+  }
+});
+
 export default router;

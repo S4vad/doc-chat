@@ -228,7 +228,9 @@ router.get("/conversations/:id", requireAuth, async (req, res) => {
        LEFT JOIN document_versions v ON v.id = ch.version_id AND v.user_id = $2
        LEFT JOIN documents d ON d.id = v.document_id AND d.user_id = $2
        WHERE m.conversation_id = $1 AND m.user_id = $2
-       ORDER BY m.created_at, c.n`,
+       ORDER BY m.created_at,
+                CASE m.role WHEN 'user' THEN 0 ELSE 1 END,
+                c.n`,
       [row.id, userId],
     );
 
